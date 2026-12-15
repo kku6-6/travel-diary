@@ -106,6 +106,8 @@ label.f{display:block;font-size:13px;font-weight:600;color:var(--sub);margin:14p
 .todo{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line)} .todo:first-of-type{border-top:0}
 .todo input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--accent)} .todo span{flex:1} .todo.done span{text-decoration:line-through;color:var(--sub)}
 .todo button{color:var(--sub);font-size:16px;padding:4px 6px}
+.pin{background:none;border:0;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
+#mapNote svg{vertical-align:-4px;margin:0 2px 0 8px} #mapNote svg:first-child{margin-left:0}
 .plist div{padding:8px 0;border-top:1px solid var(--line);font-size:14px;display:flex;justify-content:space-between;gap:10px}
 </style>
 </head>
@@ -372,11 +374,17 @@ function renderMoney(){
 
 /* ---------- 지도 화면 ---------- */
 let map, layer, meMarker;
+const PIN = {plan: '#f2542d', done: '#14507f'};
+function pinSvg(kind, w){
+  const mark = kind === 'plan' ? '<circle cx="15" cy="14.5" r="5" fill="#fff"/>' : '<path d="M9.5 14.8l3.8 3.8 7-7.4" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
+  return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 40" width="' + w + '" height="' + Math.round(w * 4 / 3) + '"><path d="M15 1C7.3 1 1 7.2 1 14.9c0 9.9 12.1 23 13.2 24.1a1.1 1.1 0 0 0 1.6 0C16.9 37.9 29 24.8 29 14.9 29 7.2 22.7 1 15 1z" fill="' + PIN[kind] + '" stroke="#fff" stroke-width="2"/>' + mark + '</svg>';
+}
+const pinIcon = (kind) => L.divIcon({className: 'pin', html: pinSvg(kind, kind === 'plan' ? 30 : 26), iconSize: kind === 'plan' ? [30, 40] : [26, 35], iconAnchor: kind === 'plan' ? [15, 39] : [13, 34], popupAnchor: [0, -34]});
 function renderMap(){
   const pts = entries.filter((e) => e.lat != null).slice().sort((a, b) => a.ts - b.ts);
   const pp = plans.filter((x) => x.lat != null);
-  $('#mapNote').textContent = pickCb ? '👆 지도를 눌러 일정의 위치를 정하세요. 다른 탭을 누르면 취소됩니다.'
-    : (navigator.onLine ? '' : '오프라인: 전에 열어 본 지역의 지도만 보입니다. ') + '● 다녀온 곳  ○ 일정';
+  $('#mapNote').innerHTML = pickCb ? '👆 지도를 눌러 일정의 위치를 정하세요. 다른 탭을 누르면 취소됩니다.'
+    : (navigator.onLine ? '' : '오프라인: 전에 열어 본 지역의 지도만 보입니다.<br>') + pinSvg('plan', 15) + '일정' + pinSvg('done', 15) + '다녀온 곳';
   $('#plist').innerHTML = pts.length
     ? pts.slice().reverse().map((e) => '<div><span>' + (esc(e.place) || '이름 없는 곳') + '</span><span class="sub">' + stamp(e.ts) + '</span></div>').join('')
     : '<p class="sub" style="margin:0">기록할 때 “현재 위치 담기”를 누르면 지도에 표시됩니다.</p>';
@@ -393,13 +401,13 @@ function renderMap(){
   }
   layer.clearLayers();
   const color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
-  if (pts.length > 1) L.polyline(pts.map((e) => [e.lat, e.lng]), {color, weight: 3, opacity: .6, dashArray: '6 6'}).addTo(layer);
+  if (pts.length > 1) L.polyline(pts.map((e) => [e.lat, e.lng]), {color: PIN.done, weight: 3, opacity: .7, dashArray: '6 6'}).addTo(layer);
   for (const e of pts){
-    L.circleMarker([e.lat, e.lng], {radius: 8, color: '#fff', weight: 2, fillColor: color, fillOpacity: 1}).addTo(layer)
+    L.marker([e.lat, e.lng], {icon: pinIcon('done'), zIndexOffset: 500}).addTo(layer)
       .bindPopup('<b>' + (esc(e.place) || '이름 없는 곳') + '</b><br>' + stamp(e.ts));
   }
   for (const x of pp){
-    L.circleMarker([x.lat, x.lng], {radius: 7, color: '#14507f', weight: 3, fillColor: '#fff', fillOpacity: 1}).addTo(layer)
+    L.marker([x.lat, x.lng], {icon: pinIcon('plan')}).addTo(layer)
       .bindPopup('<b>' + esc(x.place) + '</b><br>' + stamp(x.ts) + ' 일정' + (mapTarget(x) ? '<br><a target="_blank" rel="noopener" href="' + esc(gSearch(x)) + '">구글 지도에서 열기</a>' : ''));
   }
   const fit = pts.concat(pp);
