@@ -1,5 +1,5 @@
 // 여행일기 서비스 워커: 앱 파일을 기기에 저장해 오프라인에서도 열리게 합니다.
-const VERSION = 'v8';
+const VERSION = 'v9';
 const SHELL_CACHE = 'shell-' + VERSION;
 const TILE_CACHE = 'tiles';
 const SHELL = [
@@ -15,7 +15,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -60,7 +60,7 @@ self.addEventListener('fetch', (e) => {
     e.respondWith((async () => {
       const cache = await caches.open(SHELL_CACHE);
       const hit = await cache.match(req, { ignoreSearch: true });
-      const net = fetch(req).then((res) => {
+      const net = fetch(req.url, {cache: 'no-cache'}).then((res) => {
         if (res.ok) cache.put(req, res.clone());
         return res;
       }).catch(() => null);

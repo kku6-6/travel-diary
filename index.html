@@ -145,6 +145,8 @@ label.f{display:block;font-size:13px;font-weight:600;color:var(--sub);margin:14p
         <input type="file" id="importFile" accept="application/json,.json" hidden>
       </div>
       <p class="sub" style="margin:10px 0 0">기록은 이 기기 안에만 저장됩니다. 여행 중 가끔 내보내기로 백업 파일을 만들어 두세요.</p>
+      <label class="f">앱 버전</label>
+      <div class="row" style="justify-content:flex-start"><span id="appVer"></span><button class="btn" id="btnUpdate">업데이트 확인</button></div>
     </div>
   </section>
 </main>
@@ -1000,7 +1002,27 @@ renderShare();
 netState();
 setInterval(() => { if (!document.hidden) sync(); }, 90000);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+/* ---------- 앱 업데이트 ---------- */
+const APP_VERSION = '9';
+let swReg = null;
+$('#appVer').textContent = '버전 ' + APP_VERSION;
+if ('serviceWorker' in navigator){
+  const had = !!navigator.serviceWorker.controller; let reloaded = false;
+  // 새 버전이 설치되면 화면을 한 번 새로 불러 바로 적용합니다(작성 중일 때는 미룸).
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!had || reloaded) return; reloaded = true;
+    if (form || pform) toast('새 버전이 준비됐어요. 앱을 다시 열면 적용됩니다.'); else location.reload();
+  });
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').then((r) => { swReg = r; r.update().catch(() => {}); }).catch(() => {}));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && swReg && navigator.onLine) swReg.update().catch(() => {}); });
+}
+$('#btnUpdate').onclick = async () => {
+  if (!navigator.onLine) return toast('오프라인이에요. 연결된 뒤 다시 눌러 주세요.');
+  if (!swReg) return location.reload();
+  toast('새 버전을 확인하는 중…');
+  try { await swReg.update(); } catch (e) {}
+  setTimeout(() => toast('확인했어요. 새 버전이 있으면 곧 화면이 바뀝니다.'), 2500);
+};
 </script>
 </body>
 </html>
