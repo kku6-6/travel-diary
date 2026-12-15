@@ -106,6 +106,8 @@ label.f{display:block;font-size:13px;font-weight:600;color:var(--sub);margin:14p
 .todo{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line)} .todo:first-of-type{border-top:0}
 .todo input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--accent)} .todo span{flex:1} .todo.done span{text-decoration:line-through;color:var(--sub)}
 .todo button{color:var(--sub);font-size:16px;padding:4px 6px}
+#pickPin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:900;pointer-events:none;filter:drop-shadow(0 3px 4px rgba(0,0,0,.5))}
+#pickPin::after{content:'';position:absolute;left:50%;bottom:-3px;width:6px;height:6px;margin-left:-3px;border-radius:50%;background:rgba(0,0,0,.35)}
 .pin{background:none;border:0;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
 #mapNote svg{vertical-align:-4px;margin:0 2px 0 8px} #mapNote svg:first-child{margin-left:0}
 .plist div{padding:8px 0;border-top:1px solid var(--line);font-size:14px;display:flex;justify-content:space-between;gap:10px}
@@ -123,6 +125,12 @@ label.f{display:block;font-size:13px;font-weight:600;color:var(--sub);margin:14p
   <section class="view" id="v-plan"></section>
 
   <section class="view" id="v-map">
+    <div class="card" id="pickBar" style="display:none">
+      <div><b style="font-weight:400;color:var(--accent-text)" id="pickName"></b></div>
+      <div class="sub">지도를 손가락으로 움직여 <b style="font-weight:400;color:#f2542d">빨간 핀 끝</b>을 원하는 자리에 맞춘 뒤 ‘이 위치로 정하기’를 누르세요.</div>
+      <div class="row" style="margin-top:10px"><input type="text" id="pickQ" placeholder="장소 이름으로 찾기 (예: 札幌駅)" autocomplete="off" autocapitalize="off"><button class="btn" id="pickFind" style="white-space:nowrap">찾기</button></div>
+      <div class="row" style="margin-top:10px;justify-content:flex-start"><button class="btn pri" id="pickOk">이 위치로 정하기</button><button class="btn" id="pickCancel">취소</button></div>
+    </div>
     <div id="map"></div>
     <p class="sub" id="mapNote" style="margin:8px 2px"></p>
     <div class="card"><h2>다녀온 곳</h2><div class="plist" id="plist"></div></div>
@@ -385,7 +393,8 @@ const pinIcon = (kind) => L.divIcon({className: 'pin', html: pinSvg(kind, kind =
 function renderMap(){
   const pts = entries.filter((e) => e.lat != null).slice().sort((a, b) => a.ts - b.ts);
   const pp = plans.filter((x) => x.lat != null);
-  $('#mapNote').innerHTML = pickCb ? '👆 지도를 눌러 일정의 위치를 정하세요. 다른 탭을 누르면 취소됩니다.'
+  $('#pickBar').style.display = pickCb ? '' : 'none';
+  $('#mapNote').innerHTML = pickCb ? ''
     : (navigator.onLine ? '' : '오프라인: 전에 열어 본 지역의 지도만 보입니다.<br>') + pinSvg('plan', 15) + '일정' + pinSvg('done', 15) + '다녀온 곳';
   $('#plist').innerHTML = pts.length
     ? pts.slice().reverse().map((e) => '<div><span>' + (esc(e.place) || '이름 없는 곳') + '</span><span class="sub">' + stamp(e.ts) + '</span></div>').join('')
@@ -393,14 +402,16 @@ function renderMap(){
   if (!window.L){ $('#map').innerHTML = '<div class="empty">지도 파일(leaflet.js)을 불러오지 못했어요.<br>앱 파일이 모두 올라갔는지 확인해 주세요.</div>'; return; }
   if (!map){
     map = L.map('map', {zoomControl: false, attributionControl: true}).setView([36.5, 127.8], 6);
+    L.control.zoom({position: 'bottomleft'}).addTo(map);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, crossOrigin: true, attribution: '© OpenStreetMap'}).addTo(map);
     layer = L.layerGroup().addTo(map);
     const me = L.control({position: 'topright'});
     me.onAdd = () => { const b = L.DomUtil.create('button', 'btn'); b.textContent = '내 위치'; b.style.cssText = 'background:var(--card);box-shadow:0 2px 8px rgba(0,0,0,.2)';
       L.DomEvent.on(b, 'click', (ev) => { L.DomEvent.stop(ev); locate().then((p) => { showMe(p); map.setView([p.lat, p.lng], 15); }).catch(locErr); }); return b; };
     me.addTo(map);
-    map.on('click', (ev) => { if (pickCb) pickCb(ev.latlng); });
+    const pp2 = document.createElement('div'); pp2.id = 'pickPin'; pp2.innerHTML = pinSvg('plan', 40); map.getContainer().appendChild(pp2);
   }
+  $('#pickPin').style.display = pickCb ? '' : 'none';
   layer.clearLayers();
   const color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   if (pts.length > 1) L.polyline(pts.map((e) => [e.lat, e.lng]), {color: PIN.done, weight: 3, opacity: .7, dashArray: '6 6'}).addTo(layer);
@@ -415,7 +426,7 @@ function renderMap(){
   const fit = pts.concat(pp);
   setTimeout(() => {
     map.invalidateSize();
-    if (pickCb && pform && pform.lat != null) return map.setView([pform.lat, pform.lng], 15);
+    if (pickCb && pform && pform.lat != null) return map.setView([pform.lat, pform.lng], 16);
     if (pickCb && map.getZoom() > 8) return;
     if (fit.length === 1) map.setView([fit[0].lat, fit[0].lng], 14);
     else if (fit.length > 1) map.fitBounds(fit.map((e) => [e.lat, e.lng]), {padding: [30, 30], maxZoom: 15});
@@ -937,11 +948,33 @@ function closePlanForm(){ $('#psheet').classList.remove('on'); pform = null; }
 $('#pCancel').onclick = closePlanForm;
 $('#pHere').onclick = () => { $('#pLocTxt').textContent = '위치 찾는 중…'; locate().then((g) => { if (!pform) return; pform.lat = g.lat; pform.lng = g.lng; setPLoc(); }).catch((e) => { if (pform) setPLoc(); locErr(e); }); };
 $('#pClear').onclick = () => { pform.lat = pform.lng = null; setPLoc(); };
+function endPick(ll){
+  if (ll){ pform.lat = +ll.lat.toFixed(6); pform.lng = +ll.lng.toFixed(6); }
+  pickCb = null; show('plan'); $('#psheet').classList.add('on'); setPLoc();
+}
 $('#pPick').onclick = () => {
   if (!window.L) return toast('지도를 불러오지 못했어요.');
-  pickCb = (ll) => { pform.lat = +ll.lat.toFixed(6); pform.lng = +ll.lng.toFixed(6); pickCb = null; show('plan'); $('#psheet').classList.add('on'); setPLoc(); };
+  pickCb = endPick;
+  $('#pickName').textContent = ($('#pName').value.trim() || '새 일정') + ' 위치 정하기';
+  $('#pickQ').value = $('#pQ').value.trim();
   $('#psheet').classList.remove('on'); show('map');
 };
+$('#pickOk').onclick = () => { if (pickCb && map) endPick(map.getCenter()); };
+$('#pickCancel').onclick = () => { if (pickCb) endPick(null); };
+async function pickFind(){
+  const q = $('#pickQ').value.trim();
+  if (!q) return toast('찾을 장소 이름을 적어 주세요.');
+  if (!navigator.onLine) return toast('오프라인에서는 장소 찾기를 쓸 수 없어요. 지도를 직접 움직여 맞춰 주세요.');
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&accept-language=ko&q=' + encodeURIComponent(q));
+    const j = await r.json();
+    if (!j.length) return toast('찾지 못했어요. 일본어나 영어 이름으로 다시 찾아보세요.');
+    map.setView([+j[0].lat, +j[0].lon], 17);
+    toast('찾은 곳 근처로 옮겼어요. 핀 끝을 정확한 자리에 맞춰 주세요.');
+  } catch (e) { toast('찾지 못했어요. 지도를 직접 움직여 맞춰 주세요.'); }
+}
+$('#pickFind').onclick = pickFind;
+$('#pickQ').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') pickFind(); });
 $('#pSave').onclick = async () => {
   const place = $('#pName').value.trim();
   if (!place || !$('#pStart').value) return toast('제목과 시작 시간을 적어 주세요.');
@@ -1003,7 +1036,7 @@ netState();
 setInterval(() => { if (!document.hidden) sync(); }, 90000);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 /* ---------- 앱 업데이트 ---------- */
-const APP_VERSION = '9';
+const APP_VERSION = '10';
 let swReg = null;
 $('#appVer').textContent = '버전 ' + APP_VERSION;
 if ('serviceWorker' in navigator){
