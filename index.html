@@ -101,6 +101,12 @@ label.f{display:block;font-size:13px;font-weight:600;color:var(--sub);margin:14p
 .plan .more{font-size:13px;color:var(--sub);padding:4px 0 4px 10px;white-space:nowrap}
 .plan.live{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .plan .memo{margin-top:6px}
+.leg{display:flex;align-items:flex-start;gap:10px;margin:-6px 0 6px 26px;padding:8px 0 8px 18px;border-left:3px dotted #9ccdf0;font-size:14px;line-height:1.35}
+.leg .ic{font-size:20px;line-height:1.1}
+.leg b{font-weight:400;color:var(--accent-text)} .leg small{display:block;color:var(--sub);font-size:12.5px;margin-top:2px}
+.leg.tight{border-left-color:var(--danger)} .leg.tight b{color:var(--danger)}
+.leg .warn{display:block;color:var(--danger);font-size:12.5px;margin-top:2px}
+.mrow{display:grid;grid-template-columns:1fr 110px;gap:8px}
 .cost{margin-top:8px;font-size:14px} .cost b{font-weight:400;color:var(--accent-text)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px} a.btn{text-decoration:none;color:inherit;display:inline-block}
 .todo{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line)} .todo:first-of-type{border-top:0}
@@ -210,6 +216,9 @@ label.f{display:block;font-size:13px;font-weight:600;color:var(--sub);margin:14p
     <input type="datetime-local" id="pStart">
     <label class="f">끝 (선택)</label>
     <input type="datetime-local" id="pEnd">
+    <label class="f">오는 방법 (앞 일정에서 여기까지)</label>
+    <div class="mrow"><select id="pMoveMode"></select><input type="number" inputmode="numeric" id="pMoveMin" placeholder="분"></div>
+    <input type="text" id="pMoveNote" placeholder="설명 (예: 난보쿠선 스스키노역 하차)" autocomplete="off" style="margin-top:8px">
     <label class="f">구글 지도 검색어</label>
     <input type="text" id="pQ" placeholder="예: サッポロビール博物館" autocomplete="off" autocapitalize="off">
     <p class="sub" style="margin:6px 0 0">구글 지도에서 이 이름으로 장소를 찾습니다. 비워 두고 아래 위치만 지정해도 됩니다.</p>
@@ -868,6 +877,18 @@ function planTime(p){
 const mapTarget = (p) => p.q || (p.lat != null ? p.lat + ',' + p.lng : '');
 const gSearch = (p) => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(mapTarget(p));
 const gDir = (p) => 'https://www.google.com/maps/dir/?api=1&travelmode=transit&destination=' + encodeURIComponent(mapTarget(p));
+const MOVE = {walk: ['🚶', '도보'], subway: ['🚇', '지하철'], train: ['🚆', '기차'], bus: ['🚌', '버스'], tram: ['🚋', '노면전차'], taxi: ['🚕', '택시'], shuttle: ['🚐', '셔틀'], plane: ['✈️', '비행기']};
+const fmtMin = (m) => (m >= 60 ? Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '') : m + '분');
+function legHtml(p){
+  const mv = p.move; if (!mv || !MOVE[mv.mode]) return '';
+  const i = plans.indexOf(p), prev = i > 0 ? plans[i - 1] : null;
+  // 앞 일정이 끝난 뒤 남는 시간보다 이동이 15분 넘게 길면 경고
+  const gap = prev ? Math.round((p.ts - (prev.end || prev.ts)) / 60000) : null;
+  const tight = mv.min && gap != null && gap >= 0 && mv.min > gap + 15;
+  return '<div class="leg' + (tight ? ' tight' : '') + '"><span class="ic">' + MOVE[mv.mode][0] + '</span><span><b>' + MOVE[mv.mode][1] + (mv.min ? ' 약 ' + fmtMin(mv.min) : '') + '</b>'
+    + (mv.note ? '<small>' + esc(mv.note) + '</small>' : '')
+    + (tight ? '<span class="warn">⚠ 앞 일정과의 여유가 ' + gap + '분뿐이에요. ' + hm(p.ts - mv.min * 60000) + '에는 출발해야 합니다.</span>' : '') + '</span></div>';
+}
 const hasCost = (p) => p.cost != null && p.cost !== '';
 function costSum(list){
   const by = {}; let krw = 0, ok = true;
@@ -889,8 +910,12 @@ function renderPlan(){
   h += '<div class="days">' + days.map((d) => { const dt = new Date(d + 'T12:00'); return '<button class="' + (d === planDay ? 'on' : '') + '" data-day="' + d + '">' + (dt.getMonth() + 1) + '.' + dt.getDate() + ' <small>' + dt.toLocaleDateString('ko-KR', {weekday: 'short'}) + '</small></button>'; }).join('') + '</div>';
   const now = Date.now(), today = plans.filter((x) => dayKey(x.ts) === planDay);
   const sumAll = costSum(plans), sumDay = costSum(today);
-  if (sumAll) h += '<div class="card" style="padding:12px 16px"><div class="row"><span class="sub">예상 비용 · 전체</span><span class="num">' + sumAll + '</span></div><div class="row"><span class="sub">예상 비용 · 이 날</span><span class="num">' + (sumDay || '없음') + '</span></div></div>';
+  const moveMin = today.reduce((a, x) => a + (x.move && x.move.min || 0), 0);
+  if (sumAll || moveMin) h += '<div class="card" style="padding:12px 16px">'
+    + (sumAll ? '<div class="row"><span class="sub">예상 비용 · 전체</span><span class="num">' + sumAll + '</span></div><div class="row"><span class="sub">예상 비용 · 이 날</span><span class="num">' + (sumDay || '없음') + '</span></div>' : '')
+    + (moveMin ? '<div class="row"><span class="sub">이동 시간 · 이 날</span><span class="num">약 ' + fmtMin(moveMin) + '</span></div>' : '') + '</div>';
   for (const p of today){
+    h += legHtml(p);
     const live = p.ts <= now && now < (p.end || p.ts + 3600e3);
     h += '<div class="card plan' + (live ? ' live' : '') + '"><div class="top"><div><div class="time num">' + planTime(p) + (live ? ' · <span class="who">지금</span>' : '') + '</div>'
       + '<div class="place">' + esc(p.place) + (p.lat != null ? ' 📍' : '') + '</div></div><button class="more" data-pedit="' + p.id + '">수정</button></div>';
@@ -940,6 +965,10 @@ function openPlanForm(p){
   $('#pCost').value = p && hasCost(p) ? p.cost : '';
   $('#pCostCur').innerHTML = curOptions(p && p.costCur || travelCur());
   $('#pCostNote').value = p ? p.costNote || '' : '';
+  const mv = p && p.move || {};
+  $('#pMoveMode').innerHTML = '<option value="">적지 않음</option>' + Object.keys(MOVE).map((k) => '<option value="' + k + '"' + (mv.mode === k ? ' selected' : '') + '>' + MOVE[k][0] + ' ' + MOVE[k][1] + '</option>').join('');
+  $('#pMoveMin').value = mv.min || '';
+  $('#pMoveNote').value = mv.note || '';
   $('#pDelete').style.display = p ? 'block' : 'none';
   setPLoc();
   $('#psheet').classList.add('on'); $('#psheet .body').scrollTop = 0;
@@ -982,7 +1011,8 @@ $('#pSave').onclick = async () => {
   if (end && end <= ts) return toast('끝나는 시간이 시작보다 빨라요.');
   const src = pform.src;
   const item = {id: pform.id || uid(), type: 'plan', ts, end, place, memo: $('#pMemo').value.trim(), q: $('#pQ').value.trim(), lat: pform.lat, lng: pform.lng, author: src ? (src.author || '') : LS.get('me', ''),
-    cost: $('#pCost').value === '' ? null : Math.max(0, parseFloat($('#pCost').value) || 0), costCur: $('#pCostCur').value, costNote: $('#pCostNote').value.trim()};
+    cost: $('#pCost').value === '' ? null : Math.max(0, parseFloat($('#pCost').value) || 0), costCur: $('#pCostCur').value, costNote: $('#pCostNote').value.trim(),
+    move: $('#pMoveMode').value ? {mode: $('#pMoveMode').value, min: Math.max(0, parseInt($('#pMoveMin').value, 10) || 0) || null, note: $('#pMoveNote').value.trim()} : null};
   planDay = dayKey(ts); closePlanForm(); await saveItem(item); toast('저장했어요.');
 };
 $('#pDelete').onclick = async () => {
@@ -1036,7 +1066,7 @@ netState();
 setInterval(() => { if (!document.hidden) sync(); }, 90000);
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 /* ---------- 앱 업데이트 ---------- */
-const APP_VERSION = '10';
+const APP_VERSION = '11';
 let swReg = null;
 $('#appVer').textContent = '버전 ' + APP_VERSION;
 if ('serviceWorker' in navigator){

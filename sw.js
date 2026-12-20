@@ -1,5 +1,5 @@
 // 여행일기 서비스 워커: 앱 파일을 기기에 저장해 오프라인에서도 열리게 합니다.
-const VERSION = 'v10';
+const VERSION = 'v11';
 const SHELL_CACHE = 'shell-' + VERSION;
 const TILE_CACHE = 'tiles';
 const SHELL = [
